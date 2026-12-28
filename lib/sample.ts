@@ -27,6 +27,16 @@ export function sampleCsv(): string {
 
 export const sampleBook = (): Book => ({
   ...emptyBook(), fixed: 5500000, fees: { gofood: 20 },
-  costs: { 'kopi susu gula aren': 7000, americano: 4000, cappuccino: 8500, 'matcha latte': 11500, 'es teh manis': 2000, 'cokelat panas': 7500, croissant: 11000, 'kentang goreng': 6000, 'nasi goreng': 13500, 'rice bowl ayam': 26000 },
+  costs: { americano: 4000, 'matcha latte': 11500, 'es teh manis': 2000, 'cokelat panas': 7500, croissant: 11000, 'kentang goreng': 6000 },
+  ingredients: {
+    'susu segar': { name: 'Susu segar', price: 20000, size: 1000 }, 'biji kopi': { name: 'Biji kopi', price: 160000, size: 1000 }, 'gula aren': { name: 'Gula aren', price: 56000, size: 1000 }, gelas: { name: 'Gelas', price: 81000, size: 50 },
+    'ayam fillet': { name: 'Ayam fillet', price: 60000, size: 1000 }, beras: { name: 'Beras', price: 16000, size: 1000 }, telur: { name: 'Telur', price: 32000, size: 16 }, bumbu: { name: 'Bumbu', price: 43000, size: 10 }, saus: { name: 'Saus', price: 50000, size: 10 }, kemasan: { name: 'Kemasan', price: 36000, size: 10 },
+  },
+  recipes: {
+    'kopi susu gula aren': [{ id: 'susu segar', use: 150 }, { id: 'biji kopi', use: 18 }, { id: 'gula aren', use: 20 }],
+    cappuccino: [{ id: 'susu segar', use: 200 }, { id: 'biji kopi', use: 18 }, { id: 'gelas', use: 1 }],
+    'nasi goreng': [{ id: 'beras', use: 150 }, { id: 'ayam fillet', use: 80 }, { id: 'telur', use: 1 }, { id: 'bumbu', use: 1 }],
+    'rice bowl ayam': [{ id: 'ayam fillet', use: 250 }, { id: 'beras', use: 150 }, { id: 'saus', use: 1 }, { id: 'kemasan', use: 1 }],
+  },
   trials: [{ id: 'contoh', menu: 'es teh manis', name: 'Es Teh Manis', kind: 'harga', note: 'Naik dari Rp6.000 ke Rp8.000', start: '2026-11-02' }],
 });

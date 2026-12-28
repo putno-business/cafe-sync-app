@@ -82,3 +82,8 @@ body:has(dialog[open]){overflow:hidden}
 .report .sim,.report .trial{gap:12px}.card .verdict,.card .big{font-size:1.125rem;font-weight:600;line-height:1.4}.sim input[type=range]{padding:0;border:0;accent-color:var(--accent);min-height:44px}.sim .muted{min-height:3em}
 .hbars.static li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:7px 0;break-inside:avoid}.hbars small{grid-column:1/-1;color:var(--muted);font-size:.875rem}.hbars .loss{background:var(--red)}
 .trial .btn,.report section>.btn.primary:not(.wide){justify-self:start}
+.row.acts{gap:8px}.sum{font-weight:600;line-height:1.35;margin-bottom:10px}.pair{display:flex;flex-wrap:wrap;gap:8px}.pair .btn{flex:1 1 auto;padding:0 14px}
+.costs.up li{padding:10px 0}.hits{display:grid;gap:12px}.hits .do{display:grid;gap:2px}.hits .insights h3{font-size:1.0625rem}
+.picks{display:flex;flex-wrap:wrap;gap:8px}.picks button{min-height:44px;padding:0 16px;border-radius:99px;border:1px solid var(--field);font-weight:600}.picks [aria-pressed=true]{background:var(--inv);border-color:var(--inv);color:var(--inv-fg)}
+.own li{display:grid;gap:2px;padding:12px 0 4px;border-bottom:1px solid var(--line)}.own b{overflow-wrap:anywhere}.own small{display:block;color:var(--muted);font-size:.875rem;line-height:1.45}
+.sell{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;align-items:end}.sell legend{font-weight:700;margin-bottom:6px}.report section>.own+.btn{justify-self:start}.tabs button:disabled{opacity:.55}
