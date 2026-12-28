@@ -1,7 +1,7 @@
-export type Field = 'menu' | 'total' | 'price' | 'qty' | 'date' | 'time' | 'cat' | 'customer' | 'trx' | 'status' | 'branch';
+export type Field = 'menu' | 'total' | 'price' | 'qty' | 'date' | 'time' | 'cat' | 'customer' | 'trx' | 'status' | 'branch' | 'channel';
 export type ColMap = Partial<Record<Field, number>>;
 export interface Table { headers: string[]; rows: string[][]; map: ColMap }
-export interface Row { at: number | null; hasTime: boolean; menu: string; cat: string; customer: string; trx: string; branch: string; qty: number; total: number }
+export interface Row { at: number | null; hasTime: boolean; menu: string; cat: string; customer: string; trx: string; branch: string; channel: string; qty: number; total: number }
 
 const NAMES: Record<Field, string[]> = {
   menu: ['nama menu', 'nama produk', 'nama item', 'nama barang', 'menu', 'produk', 'item', 'items', 'barang', 'product name', 'item name', 'product'],
@@ -14,6 +14,7 @@ const NAMES: Record<Field, string[]> = {
   cat: ['kategori', 'nama kategori', 'category', 'jenis', 'kelompok'],
   customer: ['nama pelanggan', 'pelanggan', 'customer', 'customer name', 'pembeli', 'konsumen'],
   branch: ['nama outlet', 'outlet', 'nama cabang', 'cabang', 'nama toko', 'store', 'location'],
+  channel: ['kanal', 'kanal penjualan', 'sales channel', 'channel', 'jenis order', 'jenis pesanan', 'tipe order', 'tipe pesanan', 'tipe penjualan', 'order type', 'sales type', 'platform'],
   status: ['status', 'status transaksi', 'event type'],
 };
 const FIELDS = Object.keys(NAMES) as Field[];
@@ -126,7 +127,7 @@ export function toRows({ rows, map }: Table): { rows: Row[]; skipped: number } {
     const t = map.date === undefined ? null : parseDate(date, time, monthFirst);
     if (!menu || /^(grand\s*)?(sub)?\s*total\b/i.test(menu) || qty <= 0 || total < 0 || (map.date !== undefined && !t) || /batal|void|cancel|refund|gagal/i.test(get(r, 'status'))) { skipped++; continue; }
     const clean = (s: string) => (/^[-–—]?$/.test(s) ? '' : s);
-    out.push({ at: t?.at ?? null, hasTime: t?.hasTime ?? false, menu, cat: clean(get(r, 'cat')), customer: clean(get(r, 'customer')), trx: clean(trx), branch: clean(get(r, 'branch')), qty, total });
+    out.push({ at: t?.at ?? null, hasTime: t?.hasTime ?? false, menu, cat: clean(get(r, 'cat')), customer: clean(get(r, 'customer')), trx: clean(trx), branch: clean(get(r, 'branch')), channel: clean(get(r, 'channel')), qty, total });
   }
   return { rows: out, skipped };
 }

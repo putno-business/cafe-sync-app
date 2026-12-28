@@ -1,17 +1,18 @@
 'use client';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type ColMap, type Field, type Table, mergeRows, readTable, toRows, usable } from '@/lib/csv';
 import { type Analysis, type Comparison, DAYS, analyze, byBranch, compareMonths, fmtDate, monthName, monthOf, monthsIn, rp, shareText, short } from '@/lib/insight';
-import { sampleCsv } from '@/lib/sample';
+import { sampleBook, sampleCsv } from '@/lib/sample';
+import { type Book, emptyBook, readBook } from '@/lib/profit';
 import { type SavedFile, loadFiles, readFile, saveFiles } from '@/lib/storage';
 import { type License, verify } from '@/lib/license';
 import { PUBLIC_KEY } from '@/lib/license-key';
 import { SELLER } from '@/lib/config';
 import Dashboard from './Dashboard';
 import { Heat } from './Charts';
+import { type NewTrial, ProfitTab, TrialTab } from './Profit';
+import { Icon, Sheet } from './ui';
 
-const P = { tutup: 'M6 6l12 12M18 6L6 18', unggah: 'M12 16V4M7 9l5-5 5 5M4 20h16', cek: 'M5 13l4 4L19 7', gelap: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z', terang: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19' };
-const Icon = ({ name, size = 22 }: { name: keyof typeof P; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[name]} /></svg>;
 interface Brand { name: string; logo?: string }
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} } };
 const THEME = 'cafesync-tema';
@@ -36,6 +37,8 @@ function ThemeButton() {
     store.set(THEME, d === wantsDark() ? '' : d ? 'dark' : 'light');
   }}><Icon name={dark ? 'terang' : 'gelap'} /></button>;
 }
+type Tab = 'untung' | 'uji' | 'saran' | 'dashboard';
+const TABS: [Tab, string][] = [['untung', 'Untung'], ['uji', 'Uji coba'], ['saran', 'Saran'], ['dashboard', 'Dashboard']];
 type SheetName = null | 'files' | 'pro' | 'brand';
 type Loaded = SavedFile & { branch?: string };
 
@@ -50,6 +53,7 @@ export default function App() {
   const [sheet, setSheet] = useState<SheetName>(null);
   const [license, setLicense] = useState<License | null>(null);
   const [brand, setBrand] = useState<Brand>({ name: '' });
+  const [book, setBook] = useState<Book>(emptyBook), [demo, setDemo] = useState<Book>(sampleBook);
   const input = useRef<HTMLInputElement>(null);
 
   const activate = useCallback(async (code: string) => {
@@ -64,6 +68,7 @@ export default function App() {
   useEffect(() => {
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') navigator.serviceWorker.register('/sw.js').catch(console.error);
     try { const b = JSON.parse(store.get('cafesync-toko') ?? 'null'); if (b) setBrand(b); } catch {}
+    const saved = readBook(store.get('cafesync-modal')); if (saved) setBook(saved);
     const old = store.get('cafesync-kode');
     if (old) verify(old, PUBLIC_KEY).then(l => l && setLicense(c => c ?? l));
     const fromLink = async () => {
@@ -100,19 +105,20 @@ export default function App() {
     setBusy(false);
   };
   const pick = () => input.current!.click();
+  const saveBook = (b: Book) => { setBook(b); store.set('cafesync-modal', JSON.stringify(b)); if (store.get('cafesync-modal') === null) setMsg('Modal tidak bisa disimpan di browser ini. Simpan cadangannya.'); };
 
   const sampleFile = useMemo<Loaded[]>(() => { if (!sample) return []; const text = sampleCsv(); return [{ id: 's', name: 'Data contoh', text, map: readTable(text).map }]; }, [sample]);
   const active = sample ? sampleFile : files;
   const isPro = !!license && !license.expired;
   const loaded = useMemo(() => {
-    const parsed = active.map(f => { const t = readTable(f.text); const r = toRows({ ...t, map: f.map }); return { ...r, rows: r.rows.map(x => ({ ...x, branch: x.branch || f.branch || '' })) }; });
+    const parsed = active.map(f => { const t = readTable(f.text); const extra = f.map.channel === undefined && t.map.channel !== undefined && !Object.values(f.map).includes(t.map.channel) ? { channel: t.map.channel } : {}, r = toRows({ ...t, map: { ...f.map, ...extra } }); return { ...r, rows: r.rows.map(x => ({ ...x, branch: x.branch || f.branch || '' })) }; });
     return { rows: mergeRows(parsed.map(p => p.rows)), skipped: parsed.reduce((s, p) => s + p.skipped, 0) };
   }, [active]);
 
   return <>
     <input ref={input} type="file" accept=".csv,.txt,.tsv,text/csv,text/plain,application/vnd.ms-excel" multiple hidden onChange={e => { const f = [...e.target.files!]; e.target.value = ''; if (f.length) open(f); }} />
     {!ready ? <div className="wait">Membuka…</div>
-      : loaded.rows.length ? <Report key={sample ? 's' : 'f'} {...loaded} sample={sample} pro={isPro || sample} brand={isPro ? brand : null} busy={busy} error={error} onAdd={pick} onExit={() => setSample(false)} show={setSheet} />
+      : loaded.rows.length ? <Report key={sample ? 's' : 'f'} {...loaded} sample={sample} pro={isPro || sample} brand={isPro ? brand : null} book={sample ? demo : book} saveBook={sample ? setDemo : saveBook} busy={busy} error={error} onAdd={pick} onExit={() => setSample(false)} show={setSheet} />
         : <Start busy={busy} error={error} onPick={pick} onDrop={open} onSample={() => { setSample(true); scrollTo(0, 0); }} onPro={() => setSheet('pro')} />}
     {mapping && <MapSheet file={mapping} onClose={() => setMapping(null)} onSave={async f => { await keep(files.some(x => x.id === f.id) ? files.map(x => (x.id === f.id ? f : x)) : [...files, f]); setMapping(null); }} />}
     {sheet === 'files' && <FilesSheet files={files} pro={isPro} onClose={() => setSheet(null)} onChange={keep} onMap={f => { setSheet(null); setMapping(f); }} onAdd={() => { setSheet(null); pick(); }} onPro={() => setSheet('pro')} />}
@@ -126,8 +132,8 @@ function Start({ busy, error, onPick, onDrop, onSample, onPro }: { busy: boolean
   const [over, setOver] = useState(false);
   return <main className="start">
     <header className="brand"><img src="/icon-192.png" alt="" width={40} height={40} />CafeSync<ThemeButton /></header>
-    <h1>Laporan kasir Anda, jadi saran yang bisa langsung dijalankan.</h1>
-    <p className="lead">Pilih file CSV penjualan. Dalam beberapa detik Anda tahu menu mana yang menghasilkan, jam berapa perlu tambah orang, dan apa yang harus diperbaiki.</p>
+    <h1>Laris belum tentu untung. Cek menu Anda.</h1>
+    <p className="lead">Pakai laporan CSV dari kasir yang sudah ada. Lihat menu mana yang untung atau rugi, coba harga baru, lalu buktikan hasilnya.</p>
     <div className={over ? 'drop over' : 'drop'} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; if (f.length) onDrop(f); }}>
       <button className="btn primary big" disabled={busy} onClick={onPick}><Icon name="unggah" />{busy ? 'Membaca file…' : 'Pilih file CSV'}</button>
       <button className="btn big" disabled={busy} onClick={onSample}>Lihat contoh hasil</button>
@@ -135,12 +141,12 @@ function Start({ busy, error, onPick, onDrop, onSample, onPro }: { busy: boolean
     {error && <p className="error" role="alert">{error}</p>}
     <p className="muted">Tanpa daftar dan tanpa pengaturan. File dibaca di HP Anda dan tidak dikirim ke server.</p>
     <section className="how"><h2>Dari mana file CSV-nya?</h2><p>Buka aplikasi kasir Anda, cari menu Laporan Penjualan atau Detail Penjualan, lalu pilih Ekspor atau Unduh sebagai CSV. Kalau hanya ada Excel, buka di Google Sheets dan unduh sebagai CSV.</p>
-      <p>Yang wajib ada hanya kolom nama menu dan total atau harga. Kolom tanggal, jam, dan nomor nota membuat hasilnya lebih lengkap.</p></section>
+      <p>Yang wajib ada hanya kolom nama menu dan total atau harga. Kolom tanggal, jam, nomor nota, dan jenis order membuat hasilnya lebih lengkap.</p></section>
     <button className="link" onClick={onPro}>Lihat fitur Pro atau masukkan kode</button>
   </main>;
 }
 
-function Report({ rows, skipped, sample, pro, brand, busy, error, onAdd, onExit, show }: { rows: ReturnType<typeof mergeRows>; skipped: number; sample: boolean; pro: boolean; brand: Brand | null; busy: boolean; error: string; onAdd: () => void; onExit: () => void; show: (s: SheetName) => void }) {
+function Report({ rows, skipped, sample, pro, brand, book, saveBook, busy, error, onAdd, onExit, show }: { book: Book; saveBook: (b: Book) => void; rows: ReturnType<typeof mergeRows>; skipped: number; sample: boolean; pro: boolean; brand: Brand | null; busy: boolean; error: string; onAdd: () => void; onExit: () => void; show: (s: SheetName) => void }) {
   const months = useMemo(() => monthsIn(rows), [rows]);
   const [pickM, setMonth] = useState<number | null>(null);
   const month = pickM !== null && months.includes(pickM) ? pickM : null;
@@ -148,7 +154,9 @@ function Report({ rows, skipped, sample, pro, brand, busy, error, onAdd, onExit,
   const a = useMemo(() => analyze(shown), [shown]);
   const cmp = useMemo(() => (pro && months.length ? compareMonths(rows, month ?? months[0]) : null), [pro, rows, month, months]);
   const branches = useMemo(() => (pro ? byBranch(shown) : []), [pro, shown]);
-  const [all, setAll] = useState(false), [tab, setTab] = useState<'saran' | 'dashboard'>('saran');
+  const [all, setAll] = useState(false), [tab, setTab] = useState<Tab>('untung'), [trial, setTrial] = useState<NewTrial | null>(null);
+  const go = (t: Tab) => { setTab(t); scrollTo(0, 0); };
+  const tryIt = (menu: string, note = '') => { go('uji'); if (pro || !book.trials.length) setTrial({ menu, note }); else show('pro'); };
 
   return <div className={tab === 'dashboard' ? 'report on-dash' : 'report'}>
     <header className="top no-print"><button className="brand" aria-label="CafeSync" onClick={() => (sample ? onExit() : show('files'))}><img src="/icon-192.png" alt="" width={32} height={32} /><span>CafeSync</span></button><ThemeButton />
@@ -157,9 +165,11 @@ function Report({ rows, skipped, sample, pro, brand, busy, error, onAdd, onExit,
     <main>
       {sample && <p className="note no-print">Ini data rekaan, termasuk fitur Pro. <button className="link" onClick={onAdd}>Pakai file saya</button></p>}
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="tabs no-print" role="tablist" aria-label="Tampilan">{(['saran', 'dashboard'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t === 'saran' ? 'Saran' : 'Dashboard'}</button>)}</div>
-      {months.length > 1 && <div className="chips no-print" role="group" aria-label="Periode"><button aria-pressed={month === null} onClick={() => setMonth(null)}>Semua</button>{months.map(m => <button key={m} aria-pressed={m === month} onClick={() => setMonth(m)}>{monthName(m)}</button>)}</div>}
-      {tab === 'dashboard' ? <Dashboard rows={shown} everything={rows} pro={pro} /> : <>
+      <div className="tabs no-print" role="tablist" aria-label="Tampilan">{TABS.map(([t, label]) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{label}</button>)}</div>
+      {months.length > 1 && tab !== 'uji' && <div className="chips no-print" role="group" aria-label="Periode"><button aria-pressed={month === null} onClick={() => setMonth(null)}>Semua</button>{months.map(m => <button key={m} aria-pressed={m === month} onClick={() => setMonth(m)}>{monthName(m)}</button>)}</div>}
+      {tab === 'untung' ? <ProfitTab key={sample ? 's' : 'f'} rows={shown} book={book} save={saveBook} onTry={tryIt} />
+        : tab === 'uji' ? <TrialTab rows={rows} book={book} save={saveBook} pro={pro} onPro={() => show('pro')} open={trial} setOpen={setTrial} />
+        : tab === 'dashboard' ? <Dashboard rows={shown} everything={rows} pro={pro} /> : <>
       <section className="hero"><p>Omzet{a.from !== null && ` ${fmtDate(a.from, false)} – ${fmtDate(a.to!)}`}</p><strong>{rp(a.revenue)}</strong>
         <dl>{a.receipts !== null && <><div><dt>Transaksi</dt><dd>{a.receipts.toLocaleString('id-ID')}</dd></div><div><dt>Rata-rata nota</dt><dd>{rp(a.avg!)}</dd></div></>}<div><dt>Porsi terjual</dt><dd>{a.qty.toLocaleString('id-ID')}</dd></div></dl></section>
       <section><h2>Yang perlu Anda lakukan</h2>{a.note && <p className="note">{a.note}</p>}
@@ -174,7 +184,7 @@ function Report({ rows, skipped, sample, pro, brand, busy, error, onAdd, onExit,
         <section className={cmp ? '' : 'no-print'}><h2>Dibanding bulan sebelumnya</h2>{cmp ? <Compare c={cmp} /> : <p className="muted">Perlu data dua bulan berurutan. Tambahkan laporan bulan sebelumnya.</p>}</section>
         <section className={branches.length > 1 ? '' : 'no-print'}><h2>Perbandingan cabang</h2>{branches.length > 1 ? <div className="scroll"><table><thead><tr><th>Cabang</th><th>Omzet</th><th>Rata-rata nota</th><th>Menu teratas</th></tr></thead><tbody>{branches.map(b => <tr key={b.name}><th scope="row">{b.name}</th><td>{rp(b.revenue)}</td><td>{b.avg === null ? '–' : rp(b.avg)}</td><td>{b.top}</td></tr>)}</tbody></table></div>
           : <p className="muted">Semua data berasal dari satu cabang. Beri nama cabang pada tiap file lewat tombol File.</p>}</section>
-      </> : <section className="lock no-print"><h2>Fitur Pro</h2><ul><li>Bandingkan dengan bulan sebelumnya, lengkap dengan menu yang naik dan turun</li><li>Bandingkan omzet antar cabang</li><li>Laporan PDF dengan nama dan logo toko</li></ul><button className="btn" onClick={() => show('pro')}>Lihat harga Pro</button></section>}
+      </> : <section className="lock no-print"><h2>Fitur Pro</h2><ul><li>Uji coba tanpa batas, untuk tahu perubahan mana yang menambah untung</li><li>Bandingkan dengan bulan sebelumnya, lengkap dengan menu yang naik dan turun</li><li>Bandingkan omzet antar cabang</li><li>Laporan PDF dengan nama dan logo toko</li></ul><button className="btn" onClick={() => show('pro')}>Lihat harga Pro</button></section>}
       </>}
       {skipped > 0 && <p className="muted">{skipped.toLocaleString('id-ID')} baris tidak dihitung karena kosong, baris total, dibatalkan, atau tanggalnya tidak terbaca.</p>}
       {!brand && <p className="print-foot">Dibuat dengan CafeSync</p>}
@@ -208,14 +218,7 @@ function Compare({ c }: { c: Comparison }) {
     <div className="two">{([['Naik paling banyak', c.up], ['Turun paling banyak', c.down]] as const).map(([t, l]) => l.length > 0 && <div key={t}><h3>{t}</h3><ul>{l.map(x => <li key={x.name}><span>{x.name}</span><b>{x.diff > 0 ? '+' : '-'}{short(Math.abs(x.diff))}</b></li>)}</ul></div>)}</div></>;
 }
 
-function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null), id = useId();
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} className="sheet" aria-labelledby={id} onCancel={e => { if (e.target === ref.current) { e.preventDefault(); onClose(); } }} onClick={e => e.target === ref.current && onClose()}><div className="sheet-in">
-    <header><h2 id={id} tabIndex={-1} autoFocus>{title}</h2><button className="icon-btn" aria-label="Tutup" onClick={onClose}><Icon name="tutup" /></button></header><div className="sheet-body">{children}</div>{footer && <footer>{footer}</footer>}</div></dialog>;
-}
-
-const FIELD: [Field, string][] = [['menu', 'Nama menu (wajib)'], ['total', 'Total harga'], ['price', 'Harga satuan'], ['qty', 'Jumlah terjual'], ['date', 'Tanggal'], ['time', 'Jam'], ['trx', 'Nomor nota'], ['cat', 'Kategori'], ['customer', 'Nama pelanggan'], ['branch', 'Cabang']];
+const FIELD: [Field, string][] = [['menu', 'Nama menu (wajib)'], ['total', 'Total harga'], ['price', 'Harga satuan'], ['qty', 'Jumlah terjual'], ['date', 'Tanggal'], ['time', 'Jam'], ['trx', 'Nomor nota'], ['cat', 'Kategori'], ['customer', 'Nama pelanggan'], ['channel', 'Kanal (GoFood, kasir, dan lain-lain)'], ['branch', 'Cabang']];
 function MapSheet({ file, onClose, onSave }: { file: Loaded; onClose: () => void; onSave: (f: Loaded) => void }) {
   const t = useMemo<Table>(() => readTable(file.text), [file]);
   const [map, setMap] = useState<ColMap>(file.map);
@@ -244,7 +247,7 @@ function ProSheet({ license, onClose, activate }: { license: License | null; onC
   const on = license && !license.expired;
   return <Sheet title="CafeSync Pro" onClose={onClose}>
     {license && <p className={on ? 'note' : 'error'}>{on ? 'Aktif' : 'Sudah berakhir'} untuk <b>{license.name}</b>, sampai {fmtDate(new Date(license.until + 'T12:00').getTime())}.</p>}
-    <ul className="checks">{['Perbandingan dengan bulan sebelumnya', 'Perbandingan omzet antar cabang', 'Laporan PDF dengan nama dan logo toko'].map(x => <li key={x}><Icon name="cek" />{x}</li>)}</ul>
+    <ul className="checks">{['Uji coba tanpa batas: tahu perubahan mana yang menambah untung', 'Perbandingan dengan bulan sebelumnya', 'Perbandingan omzet antar cabang', 'Laporan PDF dengan nama dan logo toko'].map(x => <li key={x}><Icon name="cek" />{x}</li>)}</ul>
     <fieldset className="plans"><legend>{on ? 'Perpanjang' : 'Pilih paket'}</legend>{SELLER.plans.map(p => <label key={p.id}><input type="radio" name="plan" checked={p === plan} onChange={() => setPlan(p)} /><span>{p.label}</span><b>{rp(p.price)}</b></label>)}</fieldset>
     <label className="field"><span>Nama toko</span><input value={shop} maxLength={60} onChange={e => setShop(e.target.value)} placeholder="Contoh: Kopi Pojok" /></label>
     <a className="btn primary wide" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${SELLER.whatsapp}?text=${encodeURIComponent(`Halo, saya mau beli CafeSync Pro.\nPaket: ${plan.label} (${rp(plan.price)})\nNama toko: ${shop.trim() || '-'}\n\nMohon info cara pembayarannya.`)}`}>Pesan dan bayar lewat WhatsApp</a>
