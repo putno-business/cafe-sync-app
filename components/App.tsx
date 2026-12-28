@@ -11,11 +11,12 @@ import { SELLER } from '@/lib/config';
 import Dashboard from './Dashboard';
 import { Heat } from './Charts';
 import { type NewTrial, ProfitTab, TrialTab } from './Profit';
+import { OwnReport } from './Own';
 import { Icon, Sheet } from './ui';
 
 interface Brand { name: string; logo?: string }
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} } };
-const THEME = 'cafesync-tema';
+const THEME = 'cafesync-tema', SOURCE = 'cafesync-sumber';
 const wantsDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 const isDark = () => document.documentElement.dataset.theme === 'dark';
 /** Mengikuti tema HP sampai pengguna memilih sendiri. Tema awal dipasang skrip di layout.tsx agar layar tidak berkedip. */
@@ -54,6 +55,8 @@ export default function App() {
   const [license, setLicense] = useState<License | null>(null);
   const [brand, setBrand] = useState<Brand>({ name: '' });
   const [book, setBook] = useState<Book>(emptyBook), [demo, setDemo] = useState<Book>(sampleBook);
+  /** `own`: data diketik sendiri, `csv`: laporan kasir, null: ikut data yang ada. */
+  const [src, setSrc] = useState<null | 'own' | 'csv'>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const activate = useCallback(async (code: string) => {
@@ -69,6 +72,7 @@ export default function App() {
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') navigator.serviceWorker.register('/sw.js').catch(console.error);
     try { const b = JSON.parse(store.get('cafesync-toko') ?? 'null'); if (b) setBrand(b); } catch {}
     const saved = readBook(store.get('cafesync-modal')); if (saved) setBook(saved);
+    if (store.get(SOURCE) === 'own') setSrc('own');
     const old = store.get('cafesync-kode');
     if (old) verify(old, PUBLIC_KEY).then(l => l && setLicense(c => c ?? l));
     const fromLink = async () => {
@@ -82,8 +86,9 @@ export default function App() {
   }, [activate]);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(''), 4500); return () => clearTimeout(t); }, [msg]);
 
+  const choose = (s: null | 'own' | 'csv') => { setSrc(s); store.set(SOURCE, s ?? ''); scrollTo(0, 0); };
   const keep = async (next: Loaded[]) => {
-    setSample(false); setFiles(next);
+    setSample(false); setFiles(next); choose('csv');
     try { await saveFiles(next); } catch { setMsg('Laporan tampil, tetapi tidak bisa disimpan di browser ini.'); }
   };
   const open = async (picked: File[]) => {
@@ -118,28 +123,30 @@ export default function App() {
   return <>
     <input ref={input} type="file" accept=".csv,.txt,.tsv,text/csv,text/plain,application/vnd.ms-excel" multiple hidden onChange={e => { const f = [...e.target.files!]; e.target.value = ''; if (f.length) open(f); }} />
     {!ready ? <div className="wait">Membuka…</div>
+      : !sample && (src === 'own' || (!src && !files.length && book.own.menus.length > 0)) ? <OwnReport book={book} save={saveBook} brand={isPro ? brand : null} csv={files.length > 0} onCsv={() => (files.length ? choose('csv') : pick())} onHome={() => choose('csv')} theme={<ThemeButton />} error={error} />
       : loaded.rows.length ? <Report key={sample ? 's' : 'f'} {...loaded} sample={sample} pro={isPro || sample} brand={isPro ? brand : null} book={sample ? demo : book} saveBook={sample ? setDemo : saveBook} busy={busy} error={error} onAdd={pick} onExit={() => setSample(false)} show={setSheet} />
-        : <Start busy={busy} error={error} onPick={pick} onDrop={open} onSample={() => { setSample(true); scrollTo(0, 0); }} onPro={() => setSheet('pro')} />}
+        : <Start busy={busy} error={error} onPick={pick} onDrop={open} onOwn={() => choose('own')} hasOwn={book.own.menus.length > 0} onSample={() => { setSample(true); scrollTo(0, 0); }} onPro={() => setSheet('pro')} />}
     {mapping && <MapSheet file={mapping} onClose={() => setMapping(null)} onSave={async f => { await keep(files.some(x => x.id === f.id) ? files.map(x => (x.id === f.id ? f : x)) : [...files, f]); setMapping(null); }} />}
-    {sheet === 'files' && <FilesSheet files={files} pro={isPro} onClose={() => setSheet(null)} onChange={keep} onMap={f => { setSheet(null); setMapping(f); }} onAdd={() => { setSheet(null); pick(); }} onPro={() => setSheet('pro')} />}
+    {sheet === 'files' && <FilesSheet files={files} pro={isPro} onClose={() => setSheet(null)} onChange={keep} onMap={f => { setSheet(null); setMapping(f); }} onAdd={() => { setSheet(null); pick(); }} onOwn={() => { setSheet(null); choose('own'); }} onPro={() => setSheet('pro')} />}
     {sheet === 'pro' && <ProSheet license={license} onClose={() => setSheet(null)} activate={activate} />}
     {sheet === 'brand' && <BrandSheet brand={brand} onClose={() => setSheet(null)} onSave={b => { setBrand(b); store.set('cafesync-toko', JSON.stringify(b)); setSheet(null); }} />}
     <div className="toast-wrap" role="status">{msg && <div className="toast">{msg}</div>}</div>
   </>;
 }
 
-function Start({ busy, error, onPick, onDrop, onSample, onPro }: { busy: boolean; error: string; onPick: () => void; onDrop: (f: File[]) => void; onSample: () => void; onPro: () => void }) {
+function Start({ busy, error, onPick, onDrop, onOwn, hasOwn, onSample, onPro }: { onOwn: () => void; hasOwn: boolean; busy: boolean; error: string; onPick: () => void; onDrop: (f: File[]) => void; onSample: () => void; onPro: () => void }) {
   const [over, setOver] = useState(false);
   return <main className="start">
     <header className="brand"><img src="/icon-192.png" alt="" width={40} height={40} />CafeSync<ThemeButton /></header>
     <h1>Laris belum tentu untung. Cek menu Anda.</h1>
-    <p className="lead">Pakai laporan CSV dari kasir yang sudah ada. Lihat menu mana yang untung atau rugi, coba harga baru, lalu buktikan hasilnya.</p>
+    <p className="lead">Hitung untung tiap menu setelah modal dan komisi aplikasi. Saat harga bahan naik, langsung lihat menu mana yang harus naik harga dan berapa.</p>
     <div className={over ? 'drop over' : 'drop'} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; if (f.length) onDrop(f); }}>
       <button className="btn primary big" disabled={busy} onClick={onPick}><Icon name="unggah" />{busy ? 'Membaca file…' : 'Pilih file CSV'}</button>
-      <button className="btn big" disabled={busy} onClick={onSample}>Lihat contoh hasil</button>
+      <button className="btn big" disabled={busy} onClick={onOwn}>{hasOwn ? 'Buka menu saya' : 'Isi sendiri, tanpa CSV'}</button>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
-    <p className="muted">Tanpa daftar dan tanpa pengaturan. File dibaca di HP Anda dan tidak dikirim ke server.</p>
+    <button className="link" disabled={busy} onClick={onSample}>Lihat contoh hasil</button>
+    <p className="muted">Tanpa daftar dan tanpa pengaturan. Data Anda tetap di HP ini dan tidak dikirim ke server.</p>
     <section className="how"><h2>Dari mana file CSV-nya?</h2><p>Buka aplikasi kasir Anda, cari menu Laporan Penjualan atau Detail Penjualan, lalu pilih Ekspor atau Unduh sebagai CSV. Kalau hanya ada Excel, buka di Google Sheets dan unduh sebagai CSV.</p>
       <p>Yang wajib ada hanya kolom nama menu dan total atau harga. Kolom tanggal, jam, nomor nota, dan jenis order membuat hasilnya lebih lengkap.</p></section>
     <button className="link" onClick={onPro}>Lihat fitur Pro atau masukkan kode</button>
@@ -230,12 +237,13 @@ function MapSheet({ file, onClose, onSave }: { file: Loaded; onClose: () => void
   </Sheet>;
 }
 
-function FilesSheet({ files, pro, onClose, onChange, onMap, onAdd, onPro }: { files: Loaded[]; pro: boolean; onClose: () => void; onChange: (f: Loaded[]) => void; onMap: (f: Loaded) => void; onAdd: () => void; onPro: () => void }) {
+function FilesSheet({ files, pro, onClose, onChange, onMap, onAdd, onOwn, onPro }: { onOwn: () => void; files: Loaded[]; pro: boolean; onClose: () => void; onChange: (f: Loaded[]) => void; onMap: (f: Loaded) => void; onAdd: () => void; onPro: () => void }) {
   return <Sheet title="File laporan" onClose={onClose} footer={<button className="btn primary wide" onClick={onAdd}>Tambah file CSV</button>}>
     <ul className="files">{files.map(f => <li key={f.id}><b>{f.name}</b>
       {pro && <label className="field"><span>Nama cabang</span><input defaultValue={f.branch} maxLength={30} placeholder="Contoh: Cabang Barat" onBlur={e => { const branch = e.target.value.trim(); if (branch !== (f.branch ?? '')) onChange(files.map(x => (x.id === f.id ? { ...x, branch } : x))); }} /></label>}
       <div><button className="link" onClick={() => onMap(f)}>Cocokkan kolom</button><button className="link neg" onClick={() => onChange(files.filter(x => x.id !== f.id))}>Hapus</button></div></li>)}</ul>
     <p className="muted">Baris yang sama di beberapa file hanya dihitung sekali. Semua file tersimpan di browser ini saja.</p>
+    <button className="link" onClick={onOwn}>Buka menu yang diisi sendiri</button>
     <button className="link" onClick={onPro}>{pro ? 'Status Pro' : 'Lihat fitur Pro atau masukkan kode'}</button>
     {files.length > 1 && <button className="link neg" onClick={() => confirm('Hapus semua file laporan dari browser ini?') && onChange([])}>Hapus semua file</button>}
   </Sheet>;

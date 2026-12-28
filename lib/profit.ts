@@ -4,6 +4,8 @@ import { addDays, itemsOf, rp, startOfDay } from './insight.ts';
 export interface Ingredient { name: string; price: number; size: number }
 export type Kind = 'harga' | 'promo' | 'posisi' | 'resep' | 'lain';
 export interface Trial { id: string; menu: string; name: string; kind: Kind; note: string; start: string; costBefore?: number }
+/** Menu yang diketik sendiri oleh penjual tanpa file kasir. `sell` memakai nama kanal sebagai kunci. */
+export interface OwnMenu { name: string; sell: Record<string, { price: number; week: number }> }
 /** Semua kunci menu dan bahan memakai huruf kecil. */
 export interface Book {
   costs: Record<string, number>;
@@ -11,8 +13,10 @@ export interface Book {
   /** Komisi per kanal dalam persen. */
   fees: Record<string, number>;
   fixed: number; target: number; trials: Trial[];
+  own: { channels: string[]; menus: OwnMenu[] };
 }
-export const emptyBook = (): Book => ({ costs: {}, ingredients: {}, recipes: {}, fees: {}, fixed: 0, target: 40, trials: [] });
+export const emptyBook = (): Book => ({ costs: {}, ingredients: {}, recipes: {}, fees: {}, fixed: 0, target: 40, trials: [], own: { channels: ['GoFood'], menus: [] } });
+export const CHANNELS = ['GoFood', 'GrabFood', 'ShopeeFood', 'Langsung'];
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
 /** Baca cadangan. Isi yang rusak dibuang, bukan membuat aplikasi macet. */
 export function readBook(text: string | null): Book | null {
@@ -25,8 +29,24 @@ export function readBook(text: string | null): Book | null {
   if (isObj(x.ingredients)) for (const [k, i] of Object.entries(x.ingredients)) if (isObj(i) && typeof i.name === 'string' && good(i.price) && good(i.size)) b.ingredients[k] = { name: i.name, price: i.price, size: i.size };
   if (isObj(x.recipes)) for (const [k, r] of Object.entries(x.recipes)) if (Array.isArray(r)) b.recipes[k] = r.filter(l => isObj(l) && typeof l.id === 'string' && b.ingredients[l.id] && good(l.use)).map(l => ({ id: l.id, use: l.use }));
   if (Array.isArray(x.trials)) b.trials = x.trials.filter(t => isObj(t) && typeof t.menu === 'string' && typeof t.name === 'string' && /^\d{4}-\d\d-\d\d$/.test(t.start)).map(t => ({ id: String(t.id), menu: t.menu, name: t.name, kind: ['harga', 'promo', 'posisi', 'resep'].includes(t.kind) ? t.kind : 'lain', note: String(t.note ?? ''), start: t.start, ...(good(t.costBefore) && { costBefore: t.costBefore }) }));
+  if (isObj(x.own)) {
+    if (Array.isArray(x.own.channels)) b.own.channels = CHANNELS.filter(c => x.own.channels.includes(c));
+    const seen = new Set<string>();
+    if (Array.isArray(x.own.menus)) for (const m of x.own.menus) {
+      if (!isObj(m) || typeof m.name !== 'string' || !m.name.trim() || seen.has(m.name.toLowerCase()) || !isObj(m.sell)) continue;
+      seen.add(m.name.toLowerCase());
+      b.own.menus.push({ name: m.name, sell: Object.fromEntries(CHANNELS.filter(c => isObj(m.sell[c]) && good(m.sell[c].price) && good(m.sell[c].week)).map(c => [c, { price: m.sell[c].price, week: m.sell[c].week }])) });
+    }
+  }
   return b;
 }
+
+/** Ubah isian per minggu menjadi penjualan satu bulan (30 hari) supaya memakai perhitungan yang sama dengan CSV. */
+export const ownRows = (b: Book): Row[] => b.own.menus.flatMap(m => b.own.channels.flatMap(channel => {
+  const s = m.sell[channel]; if (!s || !s.price || !s.week) return [];
+  const qty = Math.max(1, Math.round((s.week * 30) / 7));
+  return [{ at: null, hasTime: false, menu: m.name, cat: '', customer: '', trx: '', branch: '', channel, qty, total: qty * s.price }];
+}));
 
 export function costOf(b: Book, menu: string): number | undefined {
   const k = menu.toLowerCase(), r = b.recipes[k];
@@ -37,6 +57,8 @@ const feeOf = (b: Book, r: Row) => (b.fees[r.channel.toLowerCase()] ?? 0) / 100;
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0; };
 /** Perkiraan tidak perlu terlihat presisi sampai satuan rupiah. */
 export const about = (n: number) => rp(Math.round(n / 1000) * 1000);
+/** Harga jual terbaru: nilai tengah 15 penjualan terakhir. */
+const latest = (rs: Row[]) => { const s = rs.filter(r => r.total > 0 && r.qty > 0).sort((x, y) => (y.at ?? 0) - (x.at ?? 0)).slice(0, 15); return s.length ? Math.round(median(s.map(r => r.total / r.qty))) : 0; };
 export const up500 = (n: number) => Math.ceil(n / 500 - 1e-9) * 500;
 
 export interface Line {
@@ -50,12 +72,13 @@ export interface Profit {
 }
 export const perMonth = (p: { days: number }) => (p.days ? 30 / p.days : 1);
 
-export function profit(rows: Row[], b: Book): Profit {
+/** `month`: baris berasal dari `ownRows`, jadi sudah mewakili satu bulan penuh. */
+export function profit(rows: Row[], b: Book, month = false): Profit {
   const by = new Map<string, Row[]>();
   rows.forEach(r => { const k = r.menu.toLowerCase(), g = by.get(k); if (g) g.push(r); else by.set(k, [r]); });
   const lines = itemsOf(rows).map((i): Line => {
     const key = i.name.toLowerCase(), rs = by.get(key)!, cost = costOf(b, key);
-    const paid = rs.filter(r => r.total > 0).sort((x, y) => (y.at ?? 0) - (x.at ?? 0)).slice(0, 15), price = paid.length ? Math.round(median(paid.map(r => r.total / r.qty))) : 0;
+    const price = latest(rs);
     const cut = rs.reduce((s, r) => s + r.total * feeOf(b, r), 0), fee = i.revenue ? cut / i.revenue : 0;
     const base = { key, name: i.name, qty: i.qty, revenue: i.revenue, price, fee };
     return cost === undefined ? base : { ...base, cost, unit: price * (1 - fee) - cost, profit: i.revenue - cut - cost * i.qty, ratio: price ? cost / price : Infinity };
@@ -67,6 +90,8 @@ export function profit(rows: Row[], b: Book): Profit {
   let days = 0, fixed = 0;
   // Biaya bulanan dibagi rata per hari kalender, jadi periode sebagian tetap adil.
   if (to >= from) for (let t = startOfDay(from); t <= to; t = addDays(t, 1)) { const d = new Date(t); days++; fixed += b.fixed / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); }
+
+  if (month) { days = 30; fixed = b.fixed; }
 
   const ch = new Map<string, Row[]>(); rows.forEach(r => { const g = ch.get(r.channel); if (g) g.push(r); else ch.set(r.channel, [r]); });
   const channels = [...ch].map(([name, rs]) => {
@@ -116,6 +141,29 @@ export function decisions(rows: Row[], p: Profit, b: Book): Decision[] {
       why: `Untungnya ${rp(gem.unit!)} per porsi, termasuk yang tertinggi, tetapi baru terjual ${gem.qty} porsi.`, action: `Kalau penjualannya naik 20%, untung bertambah sekitar ${about(gem.unit! * gem.qty * m * 0.2)} ${per}.` });
   }
   return out.sort((x, y) => Number(y.tone === 'waspada') - Number(x.tone === 'waspada') || y.value - x.value);
+}
+
+export interface Move { channel: string; price: number; fee: number; before: number; after: number; suggest: number | null; restored: number; drop: number | null }
+export interface Hit { key: string; name: string; costBefore: number; costAfter: number; loss: number; moves: Move[] }
+/**
+ * Dampak harga bahan baru. `loss` positif berarti untung berkurang (per bulan bila `month` diketahui).
+ * Harga saran mengembalikan untung per porsi seperti semula. `drop` adalah batas penurunan penjualan
+ * sebelum menaikkan harga menjadi lebih buruk daripada membiarkan harga lama.
+ */
+export function impact(rows: Row[], b: Book, next: Book, p: Profit) {
+  const m = perMonth(p), hits: Hit[] = [];
+  for (const l of p.lines) {
+    const c0 = costOf(b, l.key), c1 = costOf(next, l.key); if (c0 === undefined || c1 === undefined || Math.abs(c1 - c0) < 0.5) continue;
+    const by = new Map<string, Row[]>(); for (const r of rows) if (r.menu.toLowerCase() === l.key) { const g = by.get(r.channel); if (g) g.push(r); else by.set(r.channel, [r]); }
+    const moves = [...by].map(([channel, rs]): Move & { qty: number } => {
+      const price = latest(rs), fee = feeOf(b, rs[0]), before = price * (1 - fee) - c0, after = price * (1 - fee) - c1;
+      const suggest = c1 > c0 && price ? up500((Math.max(before, 500) + c1) / (1 - fee)) : null, restored = suggest === null ? after : suggest * (1 - fee) - c1;
+      return { channel, price, fee, before, after, suggest, restored, drop: suggest !== null && after > 0 ? 1 - after / restored : null, qty: rs.reduce((s, r) => s + r.qty, 0) };
+    }).filter(x => x.price > 0).sort((x, y) => y.qty - x.qty).map(({ qty, ...x }) => x);
+    hits.push({ key: l.key, name: l.name, costBefore: c0, costAfter: c1, loss: (c1 - c0) * l.qty * m, moves });
+  }
+  hits.sort((x, y) => y.loss - x.loss);
+  return { hits, loss: hits.reduce((s, h) => s + h.loss, 0), losing: hits.filter(h => h.moves.some(x => x.after < 0 && x.before >= 0)).length };
 }
 
 export interface Verdict {
