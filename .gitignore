@@ -47,3 +47,6 @@ next-env.d.ts
 
 # User uploads
 /uploads
+
+# Kunci rahasia pembuat kode aktivasi
+/kunci-penjual.json

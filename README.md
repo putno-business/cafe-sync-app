@@ -1,35 +1,41 @@
-# Penjelasan Alur Data untuk Klien UMKM
+# CafeSync
 
-Sistem ini dirancang untuk bekerja secara otomatis di belakang layar (middleware) tanpa perlu menyalakan komputer server 24 jam.
+Membantu pemilik kafe tahu menu mana yang benar-benar untung, memakai laporan CSV dari kasir yang sudah ada. Berjalan di browser HP. Pengguna tidak perlu daftar atau mengisi API key.
 
-## 1. Input (Kasir ke Google Sheets)
-Setiap kali ada transaksi di mesin kasir (POS), mesin tersebut akan mengirimkan sinyal data (disebut Webhook) ke sistem kita (`/api/webhook`). Sistem kita kemudian akan mengambil data tersebut (nama menu, harga, jumlah) dan langsung menulisnya ke dalam Google Sheets secara rapi dari atas ke bawah.
-**Manfaat:** Anda memiliki database harian yang rapi di Google Sheets, yang sangat bersahabat untuk dibaca atau dihubungkan ke Looker Studio.
+File dibaca dan disimpan di browser pengguna. Tidak ada database atau server pengolah data, dan tidak ada environment variable yang wajib diisi. Gunakan HTTPS: mode offline dan kode aktivasi membutuhkannya.
 
-## 2. Pemrosesan Otomatis (Cron Job)
-Setiap hari pada jam 22:00 WIB, sistem kita memiliki "alarm otomatis" (disebut Cron Job via Vercel). Alarm ini akan memicu sistem (`/api/cron`) untuk membaca kembali Google Sheets, memilah data khusus hari ini saja, dan menghitung:
-- Total Omzet (uang masuk).
-- Total Transaksi (berapa kali kasir melayani pesanan).
-- 3 Menu Paling Laris (berdasarkan jumlah yang terjual).
+```bash
+npm install
+npm run build
+npm start
+npm test
+```
 
-## 3. Output (Notifikasi WhatsApp)
-Setelah sistem selesai menghitung rekapan, ia akan langsung mengirimkan laporan tersebut ke nomor WhatsApp pemilik kafe menggunakan sistem resmi dari WhatsApp (Meta API). Pesan sudah diformat dengan emoji agar mudah dan enak dibaca.
+## CSV yang didukung
 
----
+Pemisah koma, titik koma, tab, atau pipa. Kolom dikenali otomatis; bila gagal, pengguna mencocokkannya sendiri. Wajib: nama menu, dan total atau harga. Opsional: tanggal, jam, nomor nota, jumlah, kategori, pelanggan, cabang, kanal (GoFood dan lain-lain), status.
 
-### Cara Mengatur Environment Variables (API Keys)
+## Isi aplikasi
 
-Karena kita menggunakan Vercel (platform Serverless gratis), Anda perlu memasukkan kode rahasia ini di menu **Settings > Environment Variables** pada dashboard Vercel Anda, bukan di dalam kode secara langsung (agar aman).
+- **Untung:** laba per menu setelah modal, komisi aplikasi, dan biaya bulanan. Modal bisa diketik langsung atau dihitung dari resep. Ada simulasi harga dengan batas aman penurunan penjualan. Aturannya di `lib/profit.ts`.
+- **Uji coba:** membandingkan satu menu sebelum dan sesudah perubahan, dengan penjualan menu lain sebagai patokan. Selisih di bawah dua simpangan baku ditulis "Belum jelas".
+- **Saran:** pola penjualan (`lib/insight.ts`).
+- **Dashboard:** grafik yang saling menyaring (`lib/dashboard.ts`).
 
-1. **Google Sheets Integration:**
-   - Buka Google Cloud Console, buat Service Account, dan unduh `credentials.json`.
-   - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: Isi dengan email dari file JSON tersebut (berakhir dengan `iam.gserviceaccount.com`).
-   - `GOOGLE_PRIVATE_KEY`: Isi dengan Private Key dari JSON tersebut. (Penting: Ganti tanda `\n` dengan baris baru atau ikuti format Vercel).
-   - `SPREADSHEET_ID`: Ambil ID dari URL Google Sheets Anda (antara `/d/` dan `/edit`).
-   - `SHEET_NAME`: Nama sheet Anda (misal `Sheet1`).
+Semuanya perhitungan biasa, tanpa AI. Modal, resep, dan uji coba hanya tersimpan di browser pengguna; ada tombol cadangan di "Modal dan biaya".
 
-2. **WhatsApp Meta API Integration:**
-   - Daftar di portal Meta for Developers, buat aplikasi jenis Business, lalu tambahkan produk WhatsApp.
-   - `WA_PHONE_NUMBER_ID`: Dapatkan dari dashboard Meta API.
-   - `WA_ACCESS_TOKEN`: Token akses permanen atau sementara yang didapatkan dari Meta API.
-   - `WA_RECIPIENT_PHONE`: Nomor HP pemilik kafe, gunakan format internasional tanpa '+' (misal: `62812...`).
+## Menjual Pro
+
+Versi gratis mencakup semuanya kecuali uji coba kedua dan seterusnya, perbandingan bulan, perbandingan cabang, dan PDF berlogo.
+
+Nomor WhatsApp dan harga diatur di `lib/config.ts`. Setelah pembeli membayar, buat link aktivasinya:
+
+```bash
+npm run kode -- "Kopi Pojok" 12 https://alamat-situs-anda.com
+```
+
+Angka 12 adalah jumlah bulan. Kirim link yang muncul; saat dibuka di HP pembeli, Pro langsung aktif.
+
+- **Cadangkan `kunci-penjual.json`.** File ini rahasia dan tidak ikut ke Git. Kalau hilang, Anda tidak bisa membuat kode baru tanpa mematikan kode lama. Kalau bocor, orang lain bisa membuat kode sendiri.
+- Satu link bisa dibuka di beberapa HP. Nama toko tampil di halaman Pro supaya link tidak mudah dibagikan.
+- Pemeriksaan kode berjalan di browser, jadi orang yang paham teknis bisa mengakalinya. Untuk pengamanan penuh dibutuhkan akun dan server.
